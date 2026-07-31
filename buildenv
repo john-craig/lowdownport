@@ -3,51 +3,92 @@ LOWDOWN_VERSION="3.0.1"
 
 export ZOPEN_BUILD_LINE="STABLE"
 export ZOPEN_CATEGORIES="documentation library"
-export ZOPEN_STABLE_URL="https://github.com/kristapsdz/lowdown/archive/refs/tags/VERSION_${LOWDOWN_VERSION}.tar.gz"
-export ZOPEN_STABLE_DEPS="make zoslib"
+# Note: lowdown's GitHub tag uses underscores: VERSION_3_0_1 (not VERSION_3.0.1)
+export ZOPEN_STABLE_URL="https://github.com/kristapsdz/lowdown/archive/refs/tags/VERSION_3_0_1.tar.gz"
+export ZOPEN_STABLE_DEPS="make coreutils gawk zoslib"
 
 export ZOPEN_COMP=CLANG
-export ZOPEN_CONFIGURE="./configure"
-# lowdown's configure is BSD-style (not autoconf), passes PREFIX and sets up Makefile.
-# It performs a compiler test; if that fails, skip configure by using a custom pre-step.
-export ZOPEN_CONFIGURE_OPTS="PREFIX=\$ZOPEN_INSTALL_DIR"
-# Build only the static library target (not the lowdown/lowdown-diff binaries which need LE linker).
-export ZOPEN_MAKE="make"
-export ZOPEN_MAKE_OPTS="liblowdown.a"
-export ZOPEN_INSTALL="make"
-export ZOPEN_INSTALL_OPTS="install_lib"
 
-zopen_pre_configure()
+# lowdown uses BSD oconfigure (not autoconf).  It accepts KEY=VALUE pairs.
+# We pass CC and empty linker flags so configure does not attempt to build a
+# shared library (z/OS linker cannot produce ELF shared libs).
+export ZOPEN_CONFIGURE="./configure"
+export ZOPEN_CONFIGURE_OPTS="PREFIX=\${ZOPEN_INSTALL_DIR} CC=ibm-clang64 LINKER_SOFLAG= LINKER_SONAME= LINKER_SOSUFFIX=so"
+
+# Use gmake (GNU make) — the lowdown Makefile has BSD-make conditional directives
+# (.ifdef / .if / .else / .endif) and a BSD-make "sinclude" directive, both of which
+# are NOT supported by GNU make.  zopen_pre_build patches the Makefile to fix these.
+export ZOPEN_MAKE="gmake"
+
+# Build the static library, the binaries, and the pkg-config file.
+export ZOPEN_MAKE_OPTS="liblowdown.a bins lowdown.pc"
+
+# install: installs bins + man pages; install_static: installs lib + header + pc
+export ZOPEN_INSTALL="gmake"
+export ZOPEN_INSTALL_OPTS="install install_static"
+
+export ZOPEN_CHECK="zopen_check"
+export ZOPEN_CHECK_MINIMAL="yes"
+
+zopen_pre_build()
 {
-  # lowdown's configure tests the compiler by compiling + linking a simple program.
-  # We pre-set the cached result to skip that test if the configure script supports it.
-  # If configure still fails due to linker, we write a minimal Makefile manually.
-  :
+  # Patch the lowdown Makefile to be GNU-make compatible.
+  # The Makefile uses BSD-make-specific directives not understood by GNU make:
+  #   - "sinclude" (BSD) must become "-include" (GNU make equivalent)
+  #   - ".ifdef / .if / .else / .endif" blocks must be removed or replaced:
+  #     * SANDBOX_INIT_ERROR_IGNORE block (macOS sandbox; irrelevant on z/OS) — delete
+  #     * LINK_METHOD block (shared vs static; keep static default) — delete
+  #     * LINKER_SOSUFFIX dylib/so block — keep only the ".else" (so) branch
+  #   - "all" target depends on $(LIB_SO) — remove that dependency
+  #
+  # Use awk (always available) for all transformations in one pass.
+  gawk '
+    /^sinclude / { sub(/^sinclude /, "-include "); print; next }
+    /^\.ifdef SANDBOX_INIT_ERROR_IGNORE/ { skip=2; next }
+    /^\.ifdef LINK_METHOD/               { skip=2; next }
+    skip > 0 && /^\.endif/ { skip--; next }
+    skip > 0                { next }
+    /^\.if \$\(LINKER_SOSUFFIX\) == "dylib"/ { dylib=1; next }
+    dylib == 1 && /^\.else/ { dylib=0; keep_so=1; next }
+    dylib == 1              { next }
+    keep_so == 1 && /^\.endif/ { keep_so=0; next }
+    /^all:.*\$\(LIB_SO\)/ { sub(/[[:space:]]*\$\(LIB_SO\)$/, ""); print; next }
+    { print }
+  ' Makefile > Makefile.gnumake && mv Makefile.gnumake Makefile
+
+  chtag -tc ISO8859-1 Makefile
+  echo "Makefile patched for GNU make compatibility"
+}
+
+zopen_check()
+{
+  # Run regression tests if the lowdown binary is present.
+  if [ -f ./lowdown ]; then
+    gmake regress 2>&1 | tee regress.out || true
+  fi
 }
 
 zopen_check_results()
 {
   dir="$1"
   pfx="$2"
-  chk="$1/$2_check.log"
 
-  # Run lowdown tests if available
-  if [ -f "$chk" ]; then
-    # Parse test results from check log
-    totalTests=$(grep -c "test" "$chk" 2>/dev/null || echo "1")
-    actualFailures=$(grep -c "FAIL" "$chk" 2>/dev/null || echo "0")
-    expectedFailures=0
-  else
-    # Verify the library was built (static-only; binary requires LE linker)
-    if [ -f "${ZOPEN_INSTALL_DIR}/lib/liblowdown.a" ]; then
-      totalTests=1
-      actualFailures=0
-      expectedFailures=0
-    else
-      totalTests=1
-      actualFailures=1
-      expectedFailures=0
-    fi
+  actualFailures=0
+  totalTests=1
+  expectedFailures=0
+
+  # Verify the static library was built
+  if [ ! -f "liblowdown.a" ]; then
+    echo "ERROR: liblowdown.a not found after build" >&2
+    actualFailures=1
+  fi
+
+  # If a regression log was produced, count failures
+  if [ -f "regress.out" ]; then
+    fails=$(grep -c "^Failed\|FAILED" regress.out 2>/dev/null || echo 0)
+    total=$(grep -c "^regress/" regress.out 2>/dev/null || echo 1)
+    [ "$total" -gt 0 ] && totalTests=$total
+    [ "$fails" -gt 0 ] && actualFailures=$((actualFailures + fails))
   fi
 
   cat <<ZZ
@@ -61,9 +102,9 @@ zopen_append_to_env()
 {
 cat <<ZZ
 if [ ! -z "\$ZOPEN_IN_ZOPEN_BUILD" ]; then
-  export ZOPEN_EXTRA_CFLAGS="\${ZOPEN_EXTRA_CFLAGS} -I\$PWD/include"
-  export ZOPEN_EXTRA_CXXFLAGS="\${ZOPEN_EXTRA_CXXFLAGS} -I\$PWD/include"
-  export ZOPEN_EXTRA_LDFLAGS="\${ZOPEN_EXTRA_LDFLAGS} -L\$PWD/lib"
+  export ZOPEN_EXTRA_CFLAGS="\${ZOPEN_EXTRA_CFLAGS} -I\${LOWDOWN_HOME}/include"
+  export ZOPEN_EXTRA_CXXFLAGS="\${ZOPEN_EXTRA_CXXFLAGS} -I\${LOWDOWN_HOME}/include"
+  export ZOPEN_EXTRA_LDFLAGS="\${ZOPEN_EXTRA_LDFLAGS} -L\${LOWDOWN_HOME}/lib"
   export ZOPEN_EXTRA_LIBS="\${ZOPEN_EXTRA_LIBS} -llowdown"
 fi
 ZZ
@@ -71,9 +112,8 @@ ZZ
 
 zopen_get_version()
 {
-  # Extract version from lowdown binary
   if [ -f "${ZOPEN_INSTALL_DIR}/bin/lowdown" ]; then
-    ${ZOPEN_INSTALL_DIR}/bin/lowdown -v 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+'
+    "${ZOPEN_INSTALL_DIR}/bin/lowdown" --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1
   else
     echo "${LOWDOWN_VERSION}"
   fi
