@@ -30,18 +30,92 @@ export ZOPEN_INSTALL_OPTS="install install_static"
 export ZOPEN_CHECK="zopen_check"
 export ZOPEN_CHECK_MINIMAL="yes"
 
+zopen_pre_configure()
+{
+  # Create configure.local to pre-set HAVE_* flags that oconfigure cannot
+  # auto-detect on z/OS (because the configure link tests omit -lzoslib).
+  #
+  # Functions/headers provided by zoslib (available via -lzoslib in LDFLAGS):
+  #   HAVE_FTS=1        — fts_open/fts_read/fts_close in libzoslib (fts.h from zoslib)
+  #   HAVE_MEMMEM=1     — memmem() in libzoslib (string.h from zoslib)
+  #   HAVE_REALLOCARRAY=1 — reallocarray() in libzoslib (stdlib.h from zoslib)
+  #
+  # Functions/constants available in z/OS LE when called with correct flags:
+  #   HAVE_STRNDUP=1    — strndup() in z/OS LE libc (needs _XOPEN_SOURCE=600)
+  #   HAVE_SETRESUID=1  — setresuid() in z/OS LE libc (configure test missed it)
+  #   HAVE_SETRESGID=1  — setresgid() in z/OS LE libc
+  #
+  # oconfigure reads configure.local before running any compiler tests;
+  # when a HAVE_ var is non-empty the corresponding compile test is skipped
+  # and the manual value is used directly (see runtest_process() in configure).
+  #
+  # NOTE: The tarball extracts to lowdown-VERSION_3_0_1/ (uses underscores).
+  # ZOPEN_ROOT is the port directory; the source subdir is lowdown-VERSION_3_0_1.
+
+  _src="${ZOPEN_ROOT}/lowdown-VERSION_3_0_1"
+  printf 'HAVE_FTS=1\n'          > "${_src}/configure.local"
+  printf 'HAVE_MEMMEM=1\n'       >> "${_src}/configure.local"
+  printf 'HAVE_REALLOCARRAY=1\n' >> "${_src}/configure.local"
+  printf 'HAVE_STRNDUP=1\n'      >> "${_src}/configure.local"
+  printf 'HAVE_SETRESUID=1\n'    >> "${_src}/configure.local"
+  printf 'HAVE_SETRESGID=1\n'    >> "${_src}/configure.local"
+
+  chtag -tc ISO8859-1 "${_src}/configure.local"
+  echo "configure.local written with z/OS HAVE_* overrides in ${_src}"
+}
+
 zopen_pre_build()
 {
-  # Patch the lowdown Makefile to be GNU-make compatible.
-  # The Makefile uses BSD-make-specific directives not understood by GNU make:
+  # -----------------------------------------------------------------------
+  # Fix 1: Remove __thread TLS qualifier from arc4random compat code.
+  #
+  # ibm-clang64 on z/OS does not support __thread (thread-local storage).
+  # compats.c uses it inside the #else (non-Darwin) arc4random branch:
+  #   static __thread rand_state st = { ... };
+  # The fix simply removes "__thread" — lowdown is single-threaded so a
+  # plain static variable is safe and semantically identical.
+  # -----------------------------------------------------------------------
+  sed 's/static __thread rand_state st /static rand_state st /' \
+    compats.c > compats.c.tmp && mv compats.c.tmp compats.c
+  chtag -tc ISO8859-1 compats.c
+  echo "compats.c: removed __thread from arc4random TLS variable"
+
+  # -----------------------------------------------------------------------
+  # Fix 2: Replace CLOCK_THREAD_CPUTIME_ID with CLOCK_MONOTONIC.
+  #
+  # CLOCK_THREAD_CPUTIME_ID is not defined on z/OS v2r5.
+  # The _bcrypt_autorounds() function uses it to time bcrypt rounds.
+  # CLOCK_MONOTONIC is a valid substitute — the timing is approximate anyway.
+  # -----------------------------------------------------------------------
+  sed 's/clock_gettime(CLOCK_THREAD_CPUTIME_ID,/clock_gettime(CLOCK_MONOTONIC,/g' \
+    compats.c > compats.c.tmp && mv compats.c.tmp compats.c
+  chtag -tc ISO8859-1 compats.c
+  echo "compats.c: replaced CLOCK_THREAD_CPUTIME_ID with CLOCK_MONOTONIC"
+
+  # -----------------------------------------------------------------------
+  # Fix 3: Provide getprogname() fallback for z/OS.
+  #
+  # z/OS LE does not provide __progname or program_invocation_short_name.
+  # The compats.c #else branch hits #error No getprogname available.
+  # We replace the #error with a simple function returning "lowdown".
+  # lowdown only uses getprogname() in error/warning messages.
+  # -----------------------------------------------------------------------
+  sed 's/^#error No getprogname available\.$/const char *getprogname(void) { return "lowdown"; }/' \
+    compats.c > compats.c.tmp && mv compats.c.tmp compats.c
+  chtag -tc ISO8859-1 compats.c
+  echo "compats.c: added getprogname() fallback for z/OS"
+
+  # -----------------------------------------------------------------------
+  # Fix 4: Patch the lowdown Makefile for GNU make compatibility.
+  #
+  # The Makefile uses BSD-make-specific directives not understood by gmake:
   #   - "sinclude" (BSD) must become "-include" (GNU make equivalent)
   #   - ".ifdef / .if / .else / .endif" blocks must be removed or replaced:
-  #     * SANDBOX_INIT_ERROR_IGNORE block (macOS sandbox; irrelevant on z/OS) — delete
+  #     * SANDBOX_INIT_ERROR_IGNORE block (macOS sandbox; irrelevant) — delete
   #     * LINK_METHOD block (shared vs static; keep static default) — delete
   #     * LINKER_SOSUFFIX dylib/so block — keep only the ".else" (so) branch
   #   - "all" target depends on $(LIB_SO) — remove that dependency
-  #
-  # Use awk (always available) for all transformations in one pass.
+  # -----------------------------------------------------------------------
   gawk '
     /^sinclude / { sub(/^sinclude /, "-include "); print; next }
     /^\.ifdef SANDBOX_INIT_ERROR_IGNORE/ { skip=2; next }
