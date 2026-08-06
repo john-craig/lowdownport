@@ -59,6 +59,12 @@ zopen_pre_configure()
   printf 'HAVE_STRNDUP=1\n'      >> "${_src}/configure.local"
   printf 'HAVE_SETRESUID=1\n'    >> "${_src}/configure.local"
   printf 'HAVE_SETRESGID=1\n'    >> "${_src}/configure.local"
+  # mkfifoat and mknodat are available in z/OS LE (POSIX 2008), but the
+  # configure link test omits -lzoslib and _POSIX_C_SOURCE=200809L.
+  # Without these values set to 1, the compat implementations use O_DIRECTORY
+  # which is a Linux-only flag not defined on z/OS.
+  printf 'HAVE_MKFIFOAT=1\n'     >> "${_src}/configure.local"
+  printf 'HAVE_MKNODAT=1\n'      >> "${_src}/configure.local"
 
   chtag -tc ISO8859-1 "${_src}/configure.local"
   echo "configure.local written with z/OS HAVE_* overrides in ${_src}"
