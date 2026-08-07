@@ -9,6 +9,14 @@ export ZOPEN_STABLE_DEPS="make coreutils gawk zoslib getopt"
 
 export ZOPEN_COMP=CLANG
 
+# Pass VERSION so main.c can print its --version string.
+# lowdown's Makefile defines CFLAGS += -DVERSION=\"$(VERSION)\" but zopen
+# exports CFLAGS as an env var which GNU make does not override with the
+# Makefile.configure assignment; that means += appends to the env CFLAGS,
+# but $(VERSION) is never expanded when the compiler is invoked.
+# Passing it via ZOPEN_EXTRA_CFLAGS ensures it ends up in the actual compile.
+export ZOPEN_EXTRA_CFLAGS='-DVERSION="3.0.1"'
+
 # lowdown uses BSD oconfigure (not autoconf).  It accepts KEY=VALUE pairs.
 # We pass CC and empty linker flags so configure does not attempt to build a
 # shared library (z/OS linker cannot produce ELF shared libs).
