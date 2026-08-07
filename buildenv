@@ -5,7 +5,7 @@ export ZOPEN_BUILD_LINE="STABLE"
 export ZOPEN_CATEGORIES="documentation library"
 # Note: lowdown's GitHub tag uses underscores: VERSION_3_0_1 (not VERSION_3.0.1)
 export ZOPEN_STABLE_URL="https://github.com/kristapsdz/lowdown/archive/refs/tags/VERSION_3_0_1.tar.gz"
-export ZOPEN_STABLE_DEPS="make coreutils gawk zoslib"
+export ZOPEN_STABLE_DEPS="make coreutils gawk zoslib getopt"
 
 export ZOPEN_COMP=CLANG
 
