@@ -15,7 +15,7 @@ export ZOPEN_COMP=CLANG
 # Makefile.configure assignment; that means += appends to the env CFLAGS,
 # but $(VERSION) is never expanded when the compiler is invoked.
 # Passing it via ZOPEN_EXTRA_CFLAGS ensures it ends up in the actual compile.
-export ZOPEN_EXTRA_CFLAGS='-DVERSION="3.0.1"'
+export ZOPEN_EXTRA_CFLAGS='-DVERSION=\"3.0.1\"'
 
 # lowdown uses BSD oconfigure (not autoconf).  It accepts KEY=VALUE pairs.
 # We pass CC and empty linker flags so configure does not attempt to build a
