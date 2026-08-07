@@ -9,14 +9,6 @@ export ZOPEN_STABLE_DEPS="make coreutils gawk zoslib getopt"
 
 export ZOPEN_COMP=CLANG
 
-# Pass VERSION so main.c can print its --version string.
-# lowdown's Makefile defines CFLAGS += -DVERSION=\"$(VERSION)\" but zopen
-# exports CFLAGS as an env var which GNU make does not override with the
-# Makefile.configure assignment; that means += appends to the env CFLAGS,
-# but $(VERSION) is never expanded when the compiler is invoked.
-# Passing it via ZOPEN_EXTRA_CFLAGS ensures it ends up in the actual compile.
-export ZOPEN_EXTRA_CFLAGS='-DVERSION=\"3.0.1\"'
-
 # lowdown uses BSD oconfigure (not autoconf).  It accepts KEY=VALUE pairs.
 # We pass CC and empty linker flags so configure does not attempt to build a
 # shared library (z/OS linker cannot produce ELF shared libs).
@@ -146,6 +138,22 @@ zopen_pre_build()
 
   chtag -tc ISO8859-1 Makefile
   echo "Makefile patched for GNU make compatibility"
+
+  # -----------------------------------------------------------------------
+  # Fix 5: Replace CFLAGS VERSION define with a hardcoded C string literal.
+  #
+  # The Makefile line: CFLAGS += -DVERSION=\"$(VERSION)\"
+  # When make expands $(VERSION) it yields: -DVERSION=\"3.0.1\"
+  # The shell then strips the backslash-quotes when invoking the compiler,
+  # so ibm-clang64 receives: -DVERSION=3.0.1 (bare float literal, not string).
+  # Fix: replace the backslash-escaped quotes with the make-compatible form
+  # -DVERSION='"3.0.1"' so that make passes literal "3.0.1" to the compiler.
+  # We use Python (available via zopen) to avoid shell quoting ambiguity.
+  # -----------------------------------------------------------------------
+  gawk '/CFLAGS.*-DVERSION=/ { gsub(/-DVERSION=\\"[^"]*\\"/, "-DVERSION='"'"'\"3.0.1\"'"'"'") } { print }' \
+    Makefile > Makefile.tmp && mv Makefile.tmp Makefile
+  chtag -tc ISO8859-1 Makefile
+  echo "Makefile patched: VERSION define uses C string literal"
 }
 
 zopen_check()
