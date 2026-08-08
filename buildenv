@@ -148,15 +148,16 @@ zopen_pre_build()
   echo "Makefile patched for GNU make compatibility"
 
   # -----------------------------------------------------------------------
-  # Fix 5: Replace CFLAGS VERSION define with a hardcoded C string literal.
+  # Fix 5: Replace CFLAGS VERSION define with an explicit single-quoted form.
   #
   # The Makefile line: CFLAGS += -DVERSION=\"$(VERSION)\"
-  # When make expands $(VERSION) it yields: -DVERSION=\"3.0.1\"
-  # The shell then strips the backslash-quotes when invoking the compiler,
-  # so ibm-clang64 receives: -DVERSION=3.0.1 (bare float literal, not string).
-  # Fix: replace the backslash-escaped quotes with the make-compatible form
-  # -DVERSION='"3.0.1"' so that make passes literal "3.0.1" to the compiler.
-  # We use Python (available via zopen) to avoid shell quoting ambiguity.
+  # With ZOPEN_MAKE_MINIMAL=yes, GNU make no longer receives CFLAGS on its
+  # command line, so the Makefile's CFLAGS += assignments take effect.
+  # GNU make expands $(VERSION) → 3.0.1, giving CFLAGS += -DVERSION=\"3.0.1\".
+  # In the compile command, the shell sees -DVERSION=\"3.0.1\" and passes
+  # -DVERSION="3.0.1" to ibm-clang64 — a proper C string literal.
+  # This extra step replaces the backslash-quote form with an equivalent
+  # single-quoted form for clarity: -DVERSION='"3.0.1"'.
   # -----------------------------------------------------------------------
   gawk '/CFLAGS.*-DVERSION=/ { gsub(/-DVERSION=\\"[^"]*\\"/, "-DVERSION='"'"'\"3.0.1\"'"'"'") } { print }' \
     Makefile > Makefile.tmp && mv Makefile.tmp Makefile
