@@ -131,6 +131,8 @@ zopen_pre_build()
   # guarded by #ifdef __MVS__ to avoid colliding with the real function
   # on platforms that provide it.
   # -----------------------------------------------------------------------
+  # Guard: only append if the compat is not already present (idempotent).
+  if ! grep -q 'mbsnrtowcs.*nmc.*len' compats.c 2>/dev/null; then
   cat >> compats.c << 'MBSNR_EOF'
 
 #ifdef __MVS__
