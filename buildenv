@@ -293,7 +293,9 @@ ZZ
 zopen_get_version()
 {
   if [ -f "${ZOPEN_INSTALL_DIR}/bin/lowdown" ]; then
-    "${ZOPEN_INSTALL_DIR}/bin/lowdown" --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1
+    # Use awk instead of grep -oE (z/OS system grep does not support -o/-E)
+    "${ZOPEN_INSTALL_DIR}/bin/lowdown" --version 2>&1 | \
+      awk 'match($0, /[0-9]+\.[0-9]+\.[0-9]+/) { print substr($0, RSTART, RLENGTH); exit }'
   else
     echo "${LOWDOWN_VERSION}"
   fi
