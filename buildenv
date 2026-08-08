@@ -170,6 +170,8 @@ mbsnrtowcs(wchar_t *dst, const char **src, size_t nmc, size_t len,
 }
 #endif /* __MVS__ */
 MBSNR_EOF
+  fi
+
 
   chtag -tc ISO8859-1 compats.c
   echo "compats.c: added mbsnrtowcs() compat for z/OS"
