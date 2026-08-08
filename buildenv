@@ -113,11 +113,64 @@ zopen_pre_build()
   # The compats.c #else branch hits #error No getprogname available.
   # We replace the #error with a simple function returning "lowdown".
   # lowdown only uses getprogname() in error/warning messages.
+  # Note: zoslib also provides getprogname(); the linker emits IEW2480W
+  # (duplicate LD symbol) as a warning — this is benign, not an error.
   # -----------------------------------------------------------------------
   sed 's/^#error No getprogname available\.$/const char *getprogname(void) { return "lowdown"; }/' \
     compats.c > compats.c.tmp && mv compats.c.tmp compats.c
   chtag -tc ISO8859-1 compats.c
   echo "compats.c: added getprogname() fallback for z/OS"
+
+  # -----------------------------------------------------------------------
+  # Fix 3b: Provide mbsnrtowcs() compat for z/OS.
+  #
+  # mbsnrtowcs() is a POSIX extension not available in z/OS LE.
+  # It is called unconditionally in term.c:rndr_mbswidth().
+  # lowdown's configure does not test for it, so there is no existing
+  # compat in compats.c.  We append a simple loop-based implementation
+  # guarded by #ifdef __MVS__ to avoid colliding with the real function
+  # on platforms that provide it.
+  # -----------------------------------------------------------------------
+  cat >> compats.c << 'MBSNR_EOF'
+
+#ifdef __MVS__
+#include <wchar.h>
+/* mbsnrtowcs: convert at most nmc source bytes to at most len wide chars. */
+size_t
+mbsnrtowcs(wchar_t *dst, const char **src, size_t nmc, size_t len,
+    mbstate_t *ps)
+{
+ static mbstate_t st;
+ const char	*s = *src;
+ size_t		 count = 0;
+ wchar_t		 wc;
+ size_t		 r;
+
+ if (ps == NULL)
+  ps = &st;
+ while (nmc > 0 && (len == 0 || count < len)) {
+  r = mbrtowc(&wc, s, nmc, ps);
+  if (r == (size_t)-1 || r == (size_t)-2)
+  	break;
+  if (r == 0) {
+  	if (dst != NULL)
+  		dst[count] = L'\0';
+  	break;
+  }
+  if (dst != NULL)
+  	dst[count] = wc;
+  count++;
+  s += r;
+  nmc -= r;
+ }
+ *src = s;
+ return count;
+}
+#endif /* __MVS__ */
+MBSNR_EOF
+
+  chtag -tc ISO8859-1 compats.c
+  echo "compats.c: added mbsnrtowcs() compat for z/OS"
 
   # -----------------------------------------------------------------------
   # Fix 4: Patch the lowdown Makefile for GNU make compatibility.
