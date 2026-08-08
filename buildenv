@@ -20,6 +20,14 @@ export ZOPEN_CONFIGURE_OPTS="PREFIX=\${ZOPEN_INSTALL_DIR} CC=ibm-clang64 LINKER_
 # are NOT supported by GNU make.  zopen_pre_build patches the Makefile to fix these.
 export ZOPEN_MAKE="gmake"
 
+# ZOPEN_MAKE_MINIMAL=yes: do NOT pass CFLAGS/CPPFLAGS/LDFLAGS on the make command
+# line.  Without this, zopen uses "gmake CFLAGS=..." which sets a command-line
+# variable — GNU make command-line vars have the highest precedence and silently
+# override ALL Makefile += assignments (including CFLAGS += -DVERSION=... etc.).
+# With MINIMAL=yes, flags are env vars only, so Makefile.configure's CFLAGS= and
+# subsequent CFLAGS += lines work as expected.
+export ZOPEN_MAKE_MINIMAL="yes"
+
 # Build the static library, the binaries, and the pkg-config file.
 export ZOPEN_MAKE_OPTS="liblowdown.a bins lowdown.pc"
 
