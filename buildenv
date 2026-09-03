@@ -1,4 +1,4 @@
-# bump: lowdown-version /LOWDOWN_VERSION="(.*)"/ https://github.com/kristapsdz/lowdown|semver:*
+# version source (auto-update disabled — re-validate z/OS patches before re-enabling): https://github.com/kristapsdz/lowdown
 LOWDOWN_VERSION="3.0.1"
 
 export ZOPEN_BUILD_LINE="STABLE"
